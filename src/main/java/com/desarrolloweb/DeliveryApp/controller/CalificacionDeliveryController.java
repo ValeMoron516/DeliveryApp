@@ -28,6 +28,25 @@ public class CalificacionDeliveryController {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.crear(r));
     }
 
+    /** Administracion: cola de moderacion. Por defecto lista las PENDIENTES. */
+    @GetMapping("/calificaciones/moderacion")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<List<CalificacionDeliveryResponseDTO>> moderacion(@RequestParam(required = false) String estado) {
+        return ResponseEntity.ok(service.listarPorEstado(estado));
+    }
+
+    @PatchMapping("/calificaciones/{id}/aprobar")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CalificacionDeliveryResponseDTO> aprobar(@PathVariable Integer id) {
+        return ResponseEntity.ok(service.moderar(id, true));
+    }
+
+    @PatchMapping("/calificaciones/{id}/rechazar")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<CalificacionDeliveryResponseDTO> rechazar(@PathVariable Integer id) {
+        return ResponseEntity.ok(service.moderar(id, false));
+    }
+
     @GetMapping("/calificaciones/{id}")
     @PreAuthorize("@deliveryAccess.ownRating(#id)")
     public ResponseEntity<CalificacionDeliveryResponseDTO> buscarPorId(@PathVariable Integer id) {

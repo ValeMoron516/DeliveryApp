@@ -12,12 +12,21 @@ public interface CalificacionDeliveryRepository extends JpaRepository<Calificaci
 
     List<CalificacionDelivery> findByIdRepartidor(Long idRepartidor);
 
+    /** Solo las calificaciones con el estado de moderacion pedido (por ejemplo APROBADA). */
+    List<CalificacionDelivery> findByIdRepartidorAndEstadoModeracion(Long idRepartidor, String estadoModeracion);
+
+    /** Cola de moderacion: las mas nuevas primero. */
+    List<CalificacionDelivery> findByEstadoModeracionOrderByIdDesc(String estadoModeracion);
+
     Optional<CalificacionDelivery> findByEnvioId(Long envioId);
 
     boolean existsByEnvioId(Long envioId);
 
     long countByIdRepartidor(Long idRepartidor);
 
-    @Query("SELECT AVG(c.estrellas) FROM CalificacionDelivery c WHERE c.idRepartidor = :idRepartidor")
+    long countByIdRepartidorAndEstadoModeracion(Long idRepartidor, String estadoModeracion);
+
+    /** El promedio solo cuenta las calificaciones aprobadas. */
+    @Query("SELECT AVG(c.estrellas) FROM CalificacionDelivery c WHERE c.idRepartidor = :idRepartidor AND c.estadoModeracion = 'APROBADA'")
     Double promedioPorRepartidor(@Param("idRepartidor") Long idRepartidor);
 }
