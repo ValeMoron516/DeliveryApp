@@ -13,6 +13,16 @@ public class RepartidorResponseDTO {
     // Valores calculados para informar la ocupacion real sin cambiar el campo "disponible".
     private boolean ocupado;
     private boolean puedeRecibirEnvios;
+    private boolean suspendido;
+    private String motivoSuspension;
+    private java.time.LocalDateTime fechaSuspension;
+
+    public boolean isSuspendido() { return suspendido; }
+    public void setSuspendido(boolean valor) { suspendido = valor; }
+    public String getMotivoSuspension() { return motivoSuspension; }
+    public void setMotivoSuspension(String valor) { motivoSuspension = valor; }
+    public java.time.LocalDateTime getFechaSuspension() { return fechaSuspension; }
+    public void setFechaSuspension(java.time.LocalDateTime valor) { fechaSuspension = valor; }
 
     public RepartidorResponseDTO(){}
 

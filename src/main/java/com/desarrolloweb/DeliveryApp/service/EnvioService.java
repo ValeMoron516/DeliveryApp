@@ -121,7 +121,7 @@ public class EnvioService {
     public List<OfertaEnvioResponseDTO> listarOfertasPara(Long repartidorId) {
         if (presencia == null || !presencia.activo(repartidorId)) return List.of();
         Repartidor r = repartidorRepository.findById(repartidorId).orElse(null);
-        if (r == null || r.getVehiculoActId() == null ||
+        if (r == null || r.isSuspendido() || r.getVehiculoActId() == null ||
                 envioRepository.existsByRepartidorIdAndEstadoIn(repartidorId,
                         Set.of(EstadoEnvio.REPARTIDOR_ASIGNADO, EstadoEnvio.EN_ORIGEN,
                                EstadoEnvio.EN_CAMINO, EstadoEnvio.INCIDENCIA))) return List.of();
@@ -226,7 +226,7 @@ public class EnvioService {
         boolean habilitado = usuarioRepository.findById(repartidor.getIdRepartidor())
                 .map(u -> u.getRoles().stream().anyMatch(r -> "REPARTIDOR".equalsIgnoreCase(r.getNombre())))
                 .orElse(false);
-        if (!habilitado || presencia == null || !presencia.activo(repartidor.getIdRepartidor())) {
+        if (!habilitado || repartidor.isSuspendido() || presencia == null || !presencia.activo(repartidor.getIdRepartidor())) {
             throw new EnvioConflictException("El repartidor no esta disponible");
         }
         if (envioRepository.existsByRepartidorIdAndEstadoIn(repartidor.getIdRepartidor(),

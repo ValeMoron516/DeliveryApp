@@ -15,9 +15,14 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class CalificacionDeliveryService {
+
+    private static final int MAX_COMENTARIO = 500;
+    private static final Set<String> ESTADOS = Set.of(
+            CalificacionDelivery.PENDIENTE, CalificacionDelivery.APROBADA, CalificacionDelivery.RECHAZADA);
 
     private final CalificacionDeliveryRepository repository;
     private final EnvioRepository envioRepository;
@@ -37,6 +42,7 @@ public class CalificacionDeliveryService {
             throw new EnvioBadRequestException("Repartidor y envio son obligatorios");
         }
         validarEstrellas(r.getEstrellas());
+        String comentario = limpiarComentario(r.getComentarioAnonimo());
         Envio envio = envioRepository.findById(r.getEnvioId())
                 .orElseThrow(() -> new NotFoundException("Envio no encontrado"));
         if (!repartidorRepository.existsById(r.getRepartidorId())) {
@@ -51,8 +57,12 @@ public class CalificacionDeliveryService {
         if (repository.existsByEnvioId(r.getEnvioId())) {
             throw new EnvioConflictException("El envio ya fue calificado");
         }
-        CalificacionDelivery c = new CalificacionDelivery(null, r.getRepartidorId(), r.getEnvioId(),
-                r.getEstrellas(), r.getComentarioAnonimo());
+        CalificacionDelivery c = new CalificacionDelivery();
+        c.setIdRepartidor(r.getRepartidorId());
+        c.setEnvioId(r.getEnvioId());
+        c.setEstrellas(r.getEstrellas());
+        c.setComentarioAnonimo(comentario);
+        c.setEstadoModeracion(estadoInicial(comentario));
         return aDto(repository.save(c));
     }
 
@@ -66,8 +76,10 @@ public class CalificacionDeliveryService {
                 .orElseThrow(() -> new NotFoundException("El envío " + envioId + " no tiene calificación")));
     }
 
+    /** Publico: solo las calificaciones aprobadas. */
     public List<CalificacionDeliveryResponseDTO> listarPorRepartidor(Long repartidorId) {
-        return repository.findByIdRepartidor(repartidorId).stream().map(this::aDto).toList();
+        return repository.findByIdRepartidorAndEstadoModeracion(repartidorId, CalificacionDelivery.APROBADA)
+                .stream().map(this::aDto).toList();
     }
 
     public Double promedioPorRepartidor(Long repartidorId) {
@@ -76,7 +88,25 @@ public class CalificacionDeliveryService {
     }
 
     public long contarPorRepartidor(Long repartidorId) {
-        return repository.countByIdRepartidor(repartidorId);
+        return repository.countByIdRepartidorAndEstadoModeracion(repartidorId, CalificacionDelivery.APROBADA);
+    }
+
+    /** Administracion: cola de moderacion por estado (por ejemplo PENDIENTE). */
+    public List<CalificacionDeliveryResponseDTO> listarPorEstado(String estado) {
+        String e = estado == null ? CalificacionDelivery.PENDIENTE : estado.trim().toUpperCase(java.util.Locale.ROOT);
+        if (!ESTADOS.contains(e)) {
+            throw new EnvioBadRequestException("Estado invalido: use PENDIENTE, APROBADA o RECHAZADA");
+        }
+        return repository.findByEstadoModeracionOrderByIdDesc(e).stream().map(this::aDto).toList();
+    }
+
+    /** Administracion: aprueba (se publica) o rechaza (no se publica ni cuenta en el promedio). */
+    @Transactional
+    public CalificacionDeliveryResponseDTO moderar(Integer id, boolean aprobar) {
+        CalificacionDelivery c = repository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Calificación no encontrada con id " + id));
+        c.setEstadoModeracion(aprobar ? CalificacionDelivery.APROBADA : CalificacionDelivery.RECHAZADA);
+        return aDto(repository.save(c));
     }
 
     @Transactional
@@ -85,8 +115,11 @@ public class CalificacionDeliveryService {
         CalificacionDelivery c = repository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Calificación no encontrada con id " + id));
         validarEstrellas(r.getEstrellas());
+        String comentario = limpiarComentario(r.getComentarioAnonimo());
         c.setEstrellas(r.getEstrellas());
-        c.setComentarioAnonimo(r.getComentarioAnonimo());
+        c.setComentarioAnonimo(comentario);
+        // Un comentario nuevo o editado vuelve a revision; sin comentario no hay nada que moderar.
+        c.setEstadoModeracion(estadoInicial(comentario));
         return aDto(repository.save(c));
     }
 
@@ -103,8 +136,22 @@ public class CalificacionDeliveryService {
         }
     }
 
+    /** Quita espacios; un comentario vacio se guarda como null. */
+    private String limpiarComentario(String comentario) {
+        if (comentario == null || comentario.trim().isEmpty()) return null;
+        String limpio = comentario.trim();
+        if (limpio.length() > MAX_COMENTARIO) {
+            throw new EnvioBadRequestException("El comentario no puede superar los " + MAX_COMENTARIO + " caracteres");
+        }
+        return limpio;
+    }
+
+    private String estadoInicial(String comentarioLimpio) {
+        return comentarioLimpio == null ? CalificacionDelivery.APROBADA : CalificacionDelivery.PENDIENTE;
+    }
+
     private CalificacionDeliveryResponseDTO aDto(CalificacionDelivery c) {
         return new CalificacionDeliveryResponseDTO(c.getId(), c.getIdRepartidor(), c.getEnvioId(),
-                c.getEstrellas(), c.getComentarioAnonimo());
+                c.getEstrellas(), c.getComentarioAnonimo(), c.getEstadoModeracion());
     }
 }
