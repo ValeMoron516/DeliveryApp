@@ -38,6 +38,7 @@ public class EnvioService {
     private final DireccionRepository direccionRepository;
     private final RegistroEtapaDeliveryRepository registroRepository;
     private final NotificacionDeliveryRepository notificacionRepository;
+    private final HistorialGananciaRepository historialGananciaRepository;
     @org.springframework.beans.factory.annotation.Autowired
     private RepartidorPresenciaService presencia;
 
@@ -48,7 +49,8 @@ public class EnvioService {
                         UsuarioRepository usuarioRepository,
                         DireccionRepository direccionRepository,
                         RegistroEtapaDeliveryRepository registroRepository,
-                        NotificacionDeliveryRepository notificacionRepository) {
+                        NotificacionDeliveryRepository notificacionRepository,
+                        HistorialGananciaRepository historialGananciaRepository) {
         this.envioRepository = envioRepository;
         this.tarifaRepository = tarifaRepository;
         this.repartidorRepository = repartidorRepository;
@@ -57,6 +59,7 @@ public class EnvioService {
         this.direccionRepository = direccionRepository;
         this.registroRepository = registroRepository;
         this.notificacionRepository = notificacionRepository;
+        this.historialGananciaRepository = historialGananciaRepository;
     }
 
     @Transactional
@@ -121,7 +124,7 @@ public class EnvioService {
     public List<OfertaEnvioResponseDTO> listarOfertasPara(Long repartidorId) {
         if (presencia == null || !presencia.activo(repartidorId)) return List.of();
         Repartidor r = repartidorRepository.findById(repartidorId).orElse(null);
-        if (r == null || r.getVehiculoActId() == null ||
+        if (r == null || r.isSuspendido() || r.getVehiculoActId() == null ||
                 envioRepository.existsByRepartidorIdAndEstadoIn(repartidorId,
                         Set.of(EstadoEnvio.REPARTIDOR_ASIGNADO, EstadoEnvio.EN_ORIGEN,
                                EstadoEnvio.EN_CAMINO, EstadoEnvio.INCIDENCIA))) return List.of();
@@ -226,7 +229,7 @@ public class EnvioService {
         boolean habilitado = usuarioRepository.findById(repartidor.getIdRepartidor())
                 .map(u -> u.getRoles().stream().anyMatch(r -> "REPARTIDOR".equalsIgnoreCase(r.getNombre())))
                 .orElse(false);
-        if (!habilitado || presencia == null || !presencia.activo(repartidor.getIdRepartidor())) {
+        if (!habilitado || repartidor.isSuspendido() || presencia == null || !presencia.activo(repartidor.getIdRepartidor())) {
             throw new EnvioConflictException("El repartidor no esta disponible");
         }
         if (envioRepository.existsByRepartidorIdAndEstadoIn(repartidor.getIdRepartidor(),
@@ -369,7 +372,37 @@ public class EnvioService {
         envio.setObservacionesEntrega(observaciones);
         Envio guardado = envioRepository.save(envio);
         registrarAvance(guardado, EstadoEnvio.ENTREGADO, fecha);
+        registrarGananciaPorEntrega(guardado);
         return mapearAResponseDTO(guardado, "Recepcion registrada para: " + receptor);
+    }
+
+    /**
+     * Liquidacion CONTABLE simulada del valor bruto del envio: no ejecuta pagos reales.
+     * La entrega, el historial y el saldo se confirman o revierten en la misma transaccion.
+     * Un envio solo puede liquidarse una vez (historial_ganancia.envio_id es UNIQUE).
+     * No existe aun una regla de comision: se toma el precio completo del envio.
+     */
+    private void registrarGananciaPorEntrega(Envio envio) {
+        if (historialGananciaRepository.existsByEnvio_IdEnvio(envio.getIdEnvio())) {
+            return;
+        }
+        BigDecimal monto = envio.getCostoEnvio();
+        if (monto == null || monto.signum() < 0) {
+            throw new EnvioConflictException("El envio no tiene un importe valido para liquidar");
+        }
+        Repartidor repartidor = repartidorRepository.buscarParaAsignar(envio.getRepartidorId())
+                .orElseThrow(() -> new NotFoundException("Repartidor de la entrega no encontrado"));
+
+        HistorialGanancia ganancia = new HistorialGanancia();
+        ganancia.setEnvio(envio);
+        ganancia.setRepartidor(repartidor);
+        ganancia.setMontoLiquidado(monto);
+        // El UNIQUE por envio_id y el bloqueo de la fila del envio protegen de reintentos.
+        historialGananciaRepository.saveAndFlush(ganancia);
+        BigDecimal saldoAnterior = repartidor.getSaldoAcumulado() == null
+                ? BigDecimal.ZERO : repartidor.getSaldoAcumulado();
+        repartidor.setSaldoAcumulado(saldoAnterior.add(monto));
+        repartidorRepository.save(repartidor);
     }
 
     @Transactional(readOnly = true)

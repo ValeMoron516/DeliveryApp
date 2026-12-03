@@ -20,6 +20,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -56,7 +57,7 @@ public class RepartidorService {
         boolean ocupado = envioRepository.existsByRepartidorIdAndEstadoIn(
                 repartidor.getIdRepartidor(), ESTADOS_ACTIVOS);
         boolean puedeRecibirEnvios = presencia != null && presencia.activo(repartidor.getIdRepartidor())
-                && !ocupado && repartidor.getVehiculoActId() != null;
+                && !repartidor.isSuspendido() && !ocupado && repartidor.getVehiculoActId() != null;
 
         RepartidorResponseDTO respuesta = new RepartidorResponseDTO(
                 repartidor.getIdRepartidor(),
@@ -66,6 +67,9 @@ public class RepartidorService {
                 repartidor.getCalificacionPromedio(),
                 repartidor.getTasaRechazoInterna(),
                 repartidor.getVehiculoActId());
+        respuesta.setSuspendido(repartidor.isSuspendido());
+        respuesta.setMotivoSuspension(repartidor.getMotivoSuspension());
+        respuesta.setFechaSuspension(repartidor.getFechaSuspension());
         respuesta.setOcupado(ocupado);
         respuesta.setPuedeRecibirEnvios(puedeRecibirEnvios);
         return respuesta;
@@ -154,6 +158,46 @@ public class RepartidorService {
         repartidorRepository.deleteById(idRepartidor);
     }
     
+    /** ADMIN: suspende sin borrar envíos ni quitar el rol CLIENTE. */
+    @Transactional
+    public RepartidorResponseDTO suspender(Long id, String motivo) {
+        if (motivo == null || motivo.isBlank() || motivo.trim().length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motivo obligatorio (maximo 500 caracteres)");
+        }
+        Repartidor r = repartidorRepository.buscarParaAsignar(id)
+                .orElseThrow(() -> new NotFoundException("Repartidor no encontrado"));
+        if (!"APROBADA".equalsIgnoreCase(r.getEstadoSolicitud())) {
+            throw new EnvioConflictException("Solo se puede suspender a un repartidor aprobado");
+        }
+        if (r.isSuspendido()) {
+            throw new EnvioConflictException("El repartidor ya esta suspendido");
+        }
+        impedirCambioVehiculoEnCurso(id);
+        r.setSuspendido(true);
+        r.setDisponible(0);
+        r.setMotivoSuspension(motivo.trim());
+        r.setFechaSuspension(LocalDateTime.now());
+        Repartidor guardado = repartidorRepository.save(r);
+        if (presencia != null) presencia.salir(id);
+        return mapearRepartidor(guardado);
+    }
+
+    /** ADMIN: revierte la suspension; no habilita la presencia automaticamente. */
+    @Transactional
+    public RepartidorResponseDTO rehabilitar(Long id) {
+        Repartidor r = repartidorRepository.buscarParaAsignar(id)
+                .orElseThrow(() -> new NotFoundException("Repartidor no encontrado"));
+        if (!r.isSuspendido()) {
+            throw new EnvioConflictException("El repartidor no esta suspendido");
+        }
+        if (!"APROBADA".equalsIgnoreCase(r.getEstadoSolicitud())) {
+            throw new EnvioConflictException("La cuenta no tiene el alta aprobada");
+        }
+        r.setSuspendido(false);
+        // Se conserva el último motivo y fecha como antecedente administrativo.
+        return mapearRepartidor(repartidorRepository.save(r));
+    }
+
     // Endpoint antiguo: no se permite activar manualmente la disponibilidad.
     public RepartidorResponseDTO actualizarDisponibilidad(Long idRepartidor, DisponibilidadRequestDTO dto) {
         throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -168,6 +212,7 @@ public class RepartidorService {
                 .map(u -> u.getRoles().stream().anyMatch(r -> "REPARTIDOR".equalsIgnoreCase(r.getNombre())))
                 .orElse(false);
         if (!habilitado) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Pendiente de aprobacion");
+        if (perfil.isSuspendido()) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Repartidor suspendido por administracion");
         if (presencia == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE);
         presencia.registrar(idRepartidor);
         return mapearRepartidor(perfil);

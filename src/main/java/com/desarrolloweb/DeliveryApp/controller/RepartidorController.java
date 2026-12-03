@@ -95,6 +95,19 @@ public class RepartidorController {
         return ResponseEntity.noContent().build();
     }
 
+    @PatchMapping("/{id}/suspender")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RepartidorResponseDTO> suspender(@PathVariable Long id,
+            @RequestBody com.desarrolloweb.DeliveryApp.dto.repartidor.SuspensionRepartidorRequestDTO dto) {
+        return ResponseEntity.ok(repartidorService.suspender(id, dto == null ? null : dto.getMotivo()));
+    }
+
+    @PatchMapping("/{id}/rehabilitar")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<RepartidorResponseDTO> rehabilitar(@PathVariable Long id) {
+        return ResponseEntity.ok(repartidorService.rehabilitar(id));
+    }
+
     // 5. PATCH: Actualizar estado de disponibilidad
     @PatchMapping("/{id}/disponibilidad")
     @PreAuthorize("@deliveryAccess.courierOrAdmin(#idRepartidor)")

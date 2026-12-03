@@ -32,6 +32,7 @@ public class VehiculosController {
     }
 
     @GetMapping("/api/v1/vehiculos")
+    @PreAuthorize("hasAnyRole('ADMIN','REPARTIDOR')")
     public PageResponseDTO<VehiculoResponseDTO> listar(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int limit) {

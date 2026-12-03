@@ -44,6 +44,23 @@ public class Repartidor {
     @Column(name = "fecha_resolucion")
     private LocalDateTime fechaResolucion;
 
+    // Suspensión administrativa, independiente de la aprobación inicial.
+    @Column(name = "suspendido", nullable = false)
+    private boolean suspendido = false;
+
+    @Column(name = "motivo_suspension", length = 500)
+    private String motivoSuspension;
+
+    @Column(name = "fecha_suspension")
+    private LocalDateTime fechaSuspension;
+
+    public boolean isSuspendido() { return suspendido; }
+    public void setSuspendido(boolean valor) { suspendido = valor; }
+    public String getMotivoSuspension() { return motivoSuspension; }
+    public void setMotivoSuspension(String valor) { motivoSuspension = valor; }
+    public LocalDateTime getFechaSuspension() { return fechaSuspension; }
+    public void setFechaSuspension(LocalDateTime valor) { fechaSuspension = valor; }
+
     public String getEstadoSolicitud() { return estadoSolicitud; }
     public void setEstadoSolicitud(String estado) { this.estadoSolicitud = estado; }
     public String getMotivoRechazo() { return motivoRechazo; }

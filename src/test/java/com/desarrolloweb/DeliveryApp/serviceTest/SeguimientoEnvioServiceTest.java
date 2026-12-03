@@ -16,6 +16,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +35,7 @@ class SeguimientoEnvioServiceTest {
     @Mock DireccionRepository direccionRepository;
     @Mock RegistroEtapaDeliveryRepository registroRepository;
     @Mock NotificacionDeliveryRepository notificacionRepository;
+    @Mock HistorialGananciaRepository historialGananciaRepository;
     @InjectMocks EnvioService service;
 
     private Envio envio(EstadoEnvio estado) {
@@ -107,6 +109,10 @@ class SeguimientoEnvioServiceTest {
     @Test
     void confirmaEntregaYGuardaConstanciaEHistorial() {
         Envio e = envio(EstadoEnvio.EN_CAMINO);
+        e.setCostoEnvio(new BigDecimal("1200.00"));
+        Repartidor repartidor = new Repartidor();
+        repartidor.setIdRepartidor(9L);
+        when(repartidorRepository.buscarParaAsignar(9L)).thenReturn(Optional.of(repartidor));
         when(envioRepository.buscarParaModificar(8L)).thenReturn(Optional.of(e));
         when(envioRepository.save(any(Envio.class))).thenAnswer(inv -> inv.getArgument(0));
         ConfirmarEntregaRequestDTO dto = new ConfirmarEntregaRequestDTO();
@@ -123,6 +129,9 @@ class SeguimientoEnvioServiceTest {
         verify(registroRepository).save(argThat(r -> "ENTREGADO".equals(r.getEtapaAlcanzada())
                 && r.getFechaHora() != null));
         verify(notificacionRepository).save(any(NotificacionDelivery.class));
+        verify(historialGananciaRepository).saveAndFlush(argThat(g ->
+                new BigDecimal("1200.00").compareTo(g.getMontoLiquidado()) == 0));
+        assertEquals(0, new BigDecimal("1200.00").compareTo(repartidor.getSaldoAcumulado()));
     }
 
     @Test
